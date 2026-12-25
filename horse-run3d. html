@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>HORSE RUN 3D</title>
+
+<style>
+* {
+  margin:0;
+  padding:0;
+  box-sizing:border-box;
+  user-select:none;
+}
+
+body {
+  overflow:hidden;
+  font-family:Arial,sans-serif;
+  background:#87ceeb;
+}
+
+canvas {
+  display:block;
+}
+
+#hud {
+  position:absolute;
+  top:15px;
+  left:15px;
+  right:15px;
+  display:flex;
+  justify-content:space-between;
+  color:white;
+  font-size:20px;
+  font-weight:bold;
+  text-shadow:2px 2px 5px black;
+  pointer-events:none;
+}
+
+#controls {
+  position:absolute;
+  bottom:25px;
+  width:100%;
+  display:flex;
+  justify-content:space-between;
+  padding:0 25px;
+}
+
+.control {
+  width:70px;
+  height:70px;
+  border-radius:50%;
+  border:3px solid white;
+  background:#ffffff55;
+  color:white;
+  font-size:30px;
+}
+
+#jump {
+  position:absolute;
+  left:50%;
+  transform:translateX(-50%);
+}
+
+.screen {
+  position:absolute;
+  inset:0;
+  background:#102d20dd;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-direction:column;
+  color:white;
+  text-align:center;
+  gap:18px;
+  padding:20px;
+}
+
+.hidden {
+  display:none;
+}
+
+h1 {
+  font-size:45px;
+  color:#ffb347;
+}
+
+p {
+  max-width:320px;
+  line-height:1.6;
+}
+
+.play {
+  padding:15px 40px;
+  border:0;
+  border-radius:12px;
+  background:#ff8c20;
+  color:white;
+  font-size:20px;
+  font-weight:bold;
+}
+
+#fullscreen {
+  position:absolute;
+  top:65px;
+  right:15px;
+  padding:8px 12px;
+  background:#183d2caa;
+  color:white;
+  border:1px solid white;
+  border-radius:8px;
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="hud">
+  <div>
+    <span id="score">0</span> m
+    <br>
+    <small>Best: <span id="best">0</span> m</small>
+  </div>
+
+  <div>🥕 <span id="carrots">0</span></div>
+</div>
+
+<button id="fullscreen">⛶ Fullscreen</button>
+
+<div id="controls">
+  <button class="control" id="left">◀</button>
+  <button class="control" id="jump">▲</button>
+  <button class="control" id="right">▶</button>
+</div>
+
+<div class="screen" id="start">
+  <h1>🐎 HORSE RUN</h1>
+  <h3>3D ENDLESS ADVENTURE</h3>
+  <p>
+    Gallop through the forest!
+    <br>
+    Dodge obstacles, jump over stones
+    and collect golden carrots.
+  </p>
+  <button class="play" id="startBtn">START GAME</button>
+  <p>Swipe to move and jump</p>
+</div>
+
+<div class="screen hidden" id="gameover">
+  <h1>GAME OVER!</h1>
+  <h2 id="finalScore">0 m</h2>
+  <p id="result"></p>
+  <button class="play" id="restart">PLAY AGAIN</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script>
+
+const scene = new THREE.Scene();
+
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.Fog(0x87ceeb,25,100);
+
+const camera = new THREE.PerspectiveCamera(
+  70,
+  innerWidth/innerHeight,
+  0.1,
+  200
+);
+
+camera.position.set(0,6,11);
+camera.lookAt(0,1,0);
+
+const renderer = new THREE.WebGLRenderer({
+  antialias:true
+});
+
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+
+document.body.appendChild(renderer.domElement);
+
+// LIGHTING
+
+scene.add(new THREE.HemisphereLight(0xffffff,0x526b35,2));
+
+const sunlight = new THREE.DirectionalLight(0xffffff,2);
+sunlight.position.set(-5,12,8);
+scene.add(sunlight);
+
+// MATERIALS
+
+const green = new THREE.MeshLambertMaterial({color:0x258b35});
+const roadMat = new THREE.MeshLambertMaterial({color:0x777777});
+const white = new THREE.MeshLambertMaterial({color:0xffffff});
+const brown = new THREE.MeshLambertMaterial({color:0x965324});
+const darkBrown = new THREE.MeshLambertMaterial({color:0x30190d});
+const carrotMat = new THREE.MeshLambertMaterial({color:0xffa500});
+
+// GROUND
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(200,200),
+  green
+);
+
+ground.rotation.x=-Math.PI/2;
+ground.position.y=-0.1;
+scene.add(ground);
+
+// ROAD
+
+const road = new THREE.Mesh(
+  new THREE.PlaneGeometry(9,200),
+  roadMat
+);
+
+road.rotation.x=-Math.PI/2;
+road.position.z=-40;
+scene.add(road);
+
+// LANE MARKINGS
+
+let markings=[];
+
+for(let i=0;i<30;i++){
+
+  for(let x of [-1.5,1.5]){
+
+    const line=new THREE.Mesh(
+      new THREE.BoxGeometry(0.08,0.02,2),
+      white
+    );
+
+    line.position.set(x,0.02,-i*4);
+    scene.add(line);
+    markings.push(line);
+
+  }
+}
+
+// HORSE
+
+const horse=new THREE.Group();
+scene.add(horse);
+
+function box(parent,w,h,d,mat,x,y,z){
+
+  const mesh=new THREE.Mesh(
+    new THREE.BoxGeometry(w,h,d),
+    mat
+  );
+
+  mesh.position.set(x,y,z);
+  parent.add(mesh);
+
+  return mesh;
+}
+
+// BODY
+
+box(horse,0.9,0.9,1.8,brown,0,1.5,0);
+
+box(horse,0.75,0.8,0.7,brown,0,1.5,0.8);
+
+// NECK
+
+const neck=new THREE.Group();
+neck.position.set(0,1.7,-0.8);
+neck.rotation.x=-0.5;
+horse.add(neck);
+
+box(neck,0.4,1.2,0.45,brown,0,0.5,0);
+
+// HEAD
+
+box(neck,0.4,0.45,0.65,brown,0,1.1,-0.2);
+
+box(neck,0.35,0.22,0.2,darkBrown,0,1.02,-0.55);
+
+// EARS
+
+box(neck,0.12,0.35,0.12,darkBrown,-0.13,1.42,-0.1);
+box(neck,0.12,0.35,0.12,darkBrown,0.13,1.42,-0.1);
+
+// MANE
+
+box(neck,0.12,1.1,0.2,darkBrown,0,0.7,0.25);
+
+// LEGS
+
+let legs=[];
+
+for(let x of [-0.3,0.3]){
+  for(let z of [-0.6,0.7]){
+
+    const leg=new THREE.Group();
+
+    leg.position.set(x,1,z);
+
+    horse.add(leg);
+
+    box(leg,0.18,0.9,0.2,brown,0,-0.4,0);
+
+    box(leg,0.22,0.15,0.25,darkBrown,0,-0.85,0);
+
+    legs.push(leg);
+
+  }
+}
+
+// TAIL
+
+const tail=box(
+  horse,
+  0.18,0.9,0.18,
+  darkBrown,
+  0,1.5,1.1
+);
+
+// HORSE POSITION
+
+horse.position.set(0,0,3);
+
+// GAME VARIABLES
+
+let lane=1;
+let targetX=0;
+
+let jumping=false;
+let velocity=0;
+
+let score=0;
+let carrots=0;
+let speed=16;
+
+let active=false;
+let objects=[];
+let clock=new THREE.Clock();
+
+let best=Number(localStorage.getItem("horseBest")||0);
+
+document.getElementById("best").textContent=best;
+
+// OBJECT CREATION
+
+function createObstacle(type,x,z){
+
+  const group=new THREE.Group();
+
+  if(type==="tree"){
+
+    const trunk=new THREE.Mesh(
+      new THREE.CylinderGeometry(0.25,0.4,2.5,8),
+      darkBrown
+    );
+
+    trunk.position.y=1.25;
+    group.add(trunk);
+
+    const leaves=new THREE.Mesh(
+      new THREE.ConeGeometry(1.2,2.5,8),
+      green
+    );
+
+    leaves.position.y=3;
+    group.add(leaves);
+
+  }
+
+  if(type==="stone"){
+
+    const stone=new THREE.Mesh(
+      new THREE.DodecahedronGeometry(0.8,0),
+      new THREE.MeshLambertMaterial({color:0x777777})
+    );
+
+    stone.position.y=0.55;
+    stone.scale.set(1,0.8,1);
+    group.add(stone);
+
+  }
+
+  group.position.set(x,0,z);
+  scene.add(group);
+
+  objects.push({
+    mesh:group,
+    type:type
+  });
+
+}
+
+function createCarrot(x,z){
+
+  const group=new THREE.Group();
+
+  const body=new THREE.Mesh(
+    new THREE.ConeGeometry(0.22,0.8,8),
+    carrotMat
+  );
+
+  body.rotation.x=Math.PI;
+  body.position.y=0.6;
+  group.add(body);
+
+  const leaf=new THREE.Mesh(
+    new THREE.ConeGeometry(0.16,0.35,6),
+    green
+  );
+
+  leaf.position.y=1.1;
+  group.add(leaf);
+
+  group.position.set(x,0,z);
+
+  scene.add(group);
+
+  objects.push({
+    mesh:group,
+    type:"carrot"
+  });
+
+}
+
+// SPAWNING
+
+function spawn(){
+
+  const lanes=[-3,0,3];
+
+  const free=Math.floor(Math.random()*3);
+
+  for(let i=0;i<3;i++){
+
+    if(i===free){
+
+      if(Math.random()<0.8){
+
+        createCarrot(lanes[i],-65);
+
+      }
+
+      continue;
+
+    }
+
+    if(Math.random()<0.7){
+
+      const type=Math.random()<0.5?"tree":"stone";
+
+      createObstacle(type,lanes[i],-65);
+
+    }
+
+  }
+
+}
+
+// CONTROLS
+
+function moveLeft(){
+
+  if(!active)return;
+
+  lane=Math.max(0,lane-1);
+  targetX=[-3,0,3][lane];
+
+}
+
+function moveRight(){
+
+  if(!active)return;
+
+  lane=Math.min(2,lane+1);
+  targetX=[-3,0,3][lane];
+
+}
+
+function jump(){
+
+  if(!active||jumping)return;
+
+  jumping=true;
+  velocity=11;
+
+}
+
+document.getElementById("left").onclick=moveLeft;
+document.getElementById("right").onclick=moveRight;
+document.getElementById("jump").onclick=jump;
+
+document.addEventListener("keydown",e=>{
+
+  if(e.key==="ArrowLeft"||e.key==="a")moveLeft();
+
+  if(e.key==="ArrowRight"||e.key==="d")moveRight();
+
+  if(e.key==="ArrowUp"||e.key===" ")jump();
+
+});
+
+// SWIPE CONTROLS
+
+let startX=0;
+let startY=0;
+
+document.addEventListener("touchstart",e=>{
+
+  startX=e.changedTouches[0].clientX;
+  startY=e.changedTouches[0].clientY;
+
+},{passive:true});
+
+document.addEventListener("touchend",e=>{
+
+  const dx=e.changedTouches[0].clientX-startX;
+  const dy=e.changedTouches[0].clientY-startY;
+
+  if(Math.abs(dx)>30&&Math.abs(dx)>Math.abs(dy)){
+
+    dx>0?moveRight():moveLeft();
+
+  }else if(dy<-30){
+
+    jump();
+
+  }
+
+},{passive:true});
+
+// RESET
+
+function resetGame(){
+
+  objects.forEach(o=>scene.remove(o.mesh));
+  objects=[];
+
+  score=0;
+  carrots=0;
+  speed=16;
+  lane=1;
+  targetX=0;
+
+  horse.position.set(0,0,3);
+
+  jumping=false;
+  velocity=0;
+
+  markings.forEach((m,i)=>{
+    m.position.z=-Math.floor(i/2)*4;
+  });
+
+  document.getElementById("score").textContent=0;
+  document.getElementById("carrots").textContent=0;
+
+}
+
+// START
+
+function startGame(){
+
+  resetGame();
+
+  active=true;
+
+  document.getElementById("start").classList.add("hidden");
+  document.getElementById("gameover").classList.add("hidden");
+
+}
+
+// GAME OVER
+
+function gameOver(){
+
+  if(!active)return;
+
+  active=false;
+
+  let final=Math.floor(score);
+
+  if(final>best){
+
+    best=final;
+    localStorage.setItem("horseBest",best);
+
+  }
+
+  document.getElementById("best").textContent=best;
+  document.getElementById("finalScore").textContent=final+" m";
+
+  document.getElementById("result").textContent=
+    "You collected "+carrots+" carrots!";
+
+  document.getElementById("gameover").classList.remove("hidden");
+
+}
+
+document.getElementById("startBtn").onclick=startGame;
+document.getElementById("restart").onclick=startGame;
+
+// FULLSCREEN
+
+document.getElementById("fullscreen").onclick=async()=>{
+
+  try{
+
+    if(!document.fullscreenElement){
+
+      await document.documentElement.requestFullscreen();
+
+    }else{
+
+      await document.exitFullscreen();
+
+    }
+
+  }catch(e){}
+
+};
+
+// ANIMATION
+
+let spawnTimer=0;
+
+function animate(){
+
+  requestAnimationFrame(animate);
+
+  const dt=Math.min(clock.getDelta(),0.05);
+
+  if(active){
+
+    score+=speed*dt;
+    speed+=dt*0.25;
+
+    document.getElementById("score").textContent=
+      Math.floor(score);
+
+    horse.position.x+=
+      (targetX-horse.position.x)*Math.min(1,dt*12);
+
+    // JUMP
+
+    if(jumping){
+
+      velocity-=25*dt;
+
+      horse.position.y+=velocity*dt;
+
+      if(horse.position.y<=0){
+
+        horse.position.y=0;
+        jumping=false;
+        velocity=0;
+
+      }
+
+    }
+
+    // HORSE ANIMATION
+
+    const t=performance.now()*0.01;
+
+    legs.forEach((leg,i)=>{
+
+      leg.rotation.x=Math.sin(t+i*Math.PI/2)*0.7;
+
+    });
+
+    tail.rotation.x=Math.sin(t)*0.2;
+
+    horse.rotation.z=(targetX-horse.position.x)*0.05;
+
+    // ROAD MOVEMENT
+
+    markings.forEach(m=>{
+
+      m.position.z+=speed*dt;
+
+      if(m.position.z>8)m.position.z-=120;
+
+    });
+
+    // SPAWN OBJECTS
+
+    spawnTimer+=dt;
+
+    if(spawnTimer>1.2){
+
+      spawn();
+      spawnTimer=0;
+
+    }
+
+    // OBJECT MOVEMENT
+
+    for(let i=objects.length-1;i>=0;i--){
+
+      const obj=objects[i];
+
+      obj.mesh.position.z+=speed*dt;
+
+      if(obj.type==="carrot"){
+
+        obj.mesh.rotation.y+=dt*3;
+
+      }
+
+      const dx=Math.abs(
+        obj.mesh.position.x-horse.position.x
+      );
+
+      const dz=Math.abs(
+        obj.mesh.position.z-horse.position.z
+      );
+
+      if(dx<1&&dz<1.1){
+
+        if(obj.type==="carrot"){
+
+          carrots++;
+
+          document.getElementById("carrots").textContent=carrots;
+
+          scene.remove(obj.mesh);
+          objects.splice(i,1);
+
+          continue;
+
+        }
+
+        if(obj.type==="stone"&&horse.position.y>0.9){
+
+          // Jump over stone
+
+        }else{
+
+          gameOver();
+
+        }
+
+      }
+
+      if(obj.mesh.position.z>12){
+
+        scene.remove(obj.mesh);
+        objects.splice(i,1);
+
+      }
+
+    }
+
+    camera.position.x+=(horse.position.x*0.35-camera.position.x)*dt*3;
+    camera.lookAt(horse.position.x*0.2,1,-5);
+
+  }
+
+  renderer.render(scene,camera);
+
+}
+
+animate();
+
+// RESIZE
+
+window.addEventListener("resize",()=>{
+
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+
+  renderer.setSize(innerWidth,innerHeight);
+
+});
+
+</script>
+
+</body>
+</html>
